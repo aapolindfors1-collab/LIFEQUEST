@@ -685,6 +685,12 @@ button:active{transform:scale(.97)}
 .focus-dial>div{position:relative;display:grid;gap:3px;text-align:center}
 .focus-dial strong{color:#405b49;font:600 32px 'Playfair Display',serif;font-variant-numeric:tabular-nums}
 .focus-dial span{color:#897765;font-size:8px;font-weight:700;letter-spacing:1.7px}
+.focus-duration-settings{display:flex;flex-wrap:wrap;gap:9px;margin-top:12px}
+.focus-duration-settings label{display:grid;gap:4px;color:#7f806f;font-size:9px;font-weight:700;text-align:left}
+.focus-duration-settings select,.focus-duration-settings input{min-width:112px;padding:8px 10px;border:1px solid #e2e3d8;border-radius:9px;background:#fffdf8;color:#405b49;font:600 11px 'DM Sans',sans-serif}
+.focus-duration-settings input{width:112px}
+.focus-timer-message{color:#5e765d;font-size:11px;font-weight:600}
+.focus-timer-message button{padding:0;background:transparent;color:#466b4c;font-weight:700;text-decoration:underline;text-underline-offset:2px}
 .study-overview,.fitness-overview{margin-bottom:14px;padding:23px;background:linear-gradient(120deg,#f5f0e4,#edf0e7)}
 .study-overview h2,.fitness-overview h2{margin:4px 0;font:600 22px 'Playfair Display',serif;color:#405b49}
 .study-overview p,.fitness-overview p{margin:4px 0 14px;color:#828577;font-size:10px}
@@ -728,6 +734,8 @@ button:active{transform:scale(.97)}
  .focus-card{grid-template-columns:minmax(0,1fr);justify-items:center;padding:20px 17px;text-align:center}
  .focus-copy h2{font-size:22px}
  .focus-copy p{font-size:10px}
+ .focus-duration-settings{justify-content:center}
+ .focus-duration-settings label{text-align:left}
  .focus-controls{justify-content:center}
  .focus-dial{grid-row:1;width:135px;height:135px}
  .focus-dial strong{font-size:27px}

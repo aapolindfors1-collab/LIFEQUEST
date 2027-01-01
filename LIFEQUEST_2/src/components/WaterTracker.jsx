@@ -1,4 +1,5 @@
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { waterFillPercentage } from '../utils/waterProgress';
 
 export default function WaterTracker({
   water,
@@ -13,7 +14,12 @@ export default function WaterTracker({
   onAddGoal,
 }) {
   const clipId = `water-shape-${useId().replaceAll(':', '')}`;
-  const percentage = Math.min(100, Math.round((water / Math.max(1, goal)) * 100));
+  const waterValue = Number(water);
+  const waterCount = Number.isFinite(waterValue) ? Math.max(0, Math.floor(waterValue)) : 0;
+  const goalValue = Number(goal);
+  const goalCount = Number.isFinite(goalValue) && goalValue > 0 ? Math.max(1, Math.floor(goalValue)) : 1;
+  const [goalDraft, setGoalDraft] = useState(String(goalCount));
+  const percentage = waterFillPercentage(waterCount, goalCount);
   const active = config?.active !== false;
   const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   const weekday = (date.getDay() + 6) % 7;
@@ -23,6 +29,8 @@ export default function WaterTracker({
       ? (config.days || []).includes(weekday)
       : true;
   const canTrack = active && scheduled;
+
+  useEffect(() => setGoalDraft(String(goalCount)), [goalCount]);
 
   if (!config) {
     return <section className="tracker-card water-tracker"><button className="secondary" onClick={onAddGoal}>＋ Lisää vedenjuontitavoite</button></section>;
@@ -39,7 +47,7 @@ export default function WaterTracker({
         </div>
       </div>
       <div className="tracker-visual-row">
-        <svg className="tracker-illustration water-illustration" viewBox="0 0 150 180" role="img" aria-label={`${water} lasillista vettä`}>
+        <svg className="tracker-illustration water-illustration" viewBox="0 0 150 180" role="img" aria-label={`${waterCount} lasillista vettä`}>
           <defs>
             <clipPath id={clipId}><path d="M48 43h54l-5 105q-1 11-12 11H65q-12 0-13-11z" /></clipPath>
             <linearGradient id={`${clipId}-fill`} x1="0" x2="0" y1="0" y2="1">
@@ -55,17 +63,23 @@ export default function WaterTracker({
           <circle className="water-bubble bubble-two" cx="88" cy="111" r="3" fill="#effafa" opacity=".6" />
         </svg>
         <div className="tracker-progress-copy">
-          <strong>{water}<small> / {goal} lasia</small></strong>
+          <strong>{waterCount}<small> / {goalCount} lasia</small></strong>
           <span>{percentage}% päivän tavoitteesta</span>
           <div className="mini-progress"><i style={{ width: `${percentage}%` }} /></div>
-          <label>Päivän tavoite <input aria-label="Vesilasien tavoite" type="number" min="1" max="100" value={goal} disabled={!active} onChange={(event) => onGoalChange(Math.max(1, Number(event.target.value) || 1))} /> lasia</label>
+          <label>Päivän tavoite <input aria-label="Vesilasien tavoite" type="number" min="1" max="100" value={goalDraft} disabled={!active} onChange={(event) => setGoalDraft(event.target.value)} onBlur={() => {
+            const nextGoal = Number(goalDraft);
+            if (Number.isSafeInteger(nextGoal) && nextGoal >= 1 && nextGoal <= 100) onGoalChange(nextGoal);
+            else setGoalDraft(String(goalCount));
+          }} onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur();
+          }} /> lasia</label>
           {!active&&<small className="tracker-paused-note">Tavoite on keskeytetty. Seuranta jatkuu, kun otat sen uudelleen käyttöön.</small>}
           {active&&!scheduled&&<small className="tracker-paused-note">Tätä tavoitetta ei ole suunniteltu tälle päivälle.</small>}
         </div>
       </div>
       <div className="tracker-actions">
         <button className="primary" disabled={!canTrack} onClick={onAdd}>＋ Lisää lasi</button>
-        <button className="secondary" disabled={!canTrack||!water} onClick={onRemove} aria-label="Poista yksi lasillinen">−</button>
+        <button className="secondary" disabled={waterCount===0} onClick={onRemove} aria-label="Poista yksi lasillinen">−</button>
       </div>
     </section>
   );

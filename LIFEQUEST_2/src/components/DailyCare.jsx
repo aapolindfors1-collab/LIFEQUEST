@@ -6,6 +6,7 @@ export default function DailyCare({
   daily,
   date,
   mealGoals,
+  mealGoal,
   waterGoalConfig,
   onWaterAdd,
   onWaterRemove,
@@ -16,6 +17,7 @@ export default function DailyCare({
   onMealAdd,
   onMealRemove,
   onMealEdit,
+  onMealGoalChange,
   onMealGoalAdd,
   onMealGoalEdit,
   onMealGoalToggle,
@@ -46,7 +48,7 @@ export default function DailyCare({
         onToggleGoal={onWaterGoalToggle}
         onAddGoal={onWaterGoalAdd}
       />
-      <FoodTracker meals={daily.meals || []} mealGoals={mealGoals} date={date} onAdd={onMealAdd} onRemove={onMealRemove} onEditMeal={onMealEdit} onAddGoal={onMealGoalAdd} onEditGoal={onMealGoalEdit} onToggleGoal={onMealGoalToggle} onMoveGoal={onMealGoalMove} />
+      <FoodTracker meals={daily.meals || []} mealGoals={mealGoals} mealGoal={mealGoal} date={date} onAdd={onMealAdd} onRemove={onMealRemove} onEditMeal={onMealEdit} onGoalChange={onMealGoalChange} onAddGoal={onMealGoalAdd} onEditGoal={onMealGoalEdit} onToggleGoal={onMealGoalToggle} onMoveGoal={onMealGoalMove} />
       <div className="care-card self-care-card">
         <div className="care-icon" aria-hidden="true">03</div>
         <div className="care-main">

@@ -82,9 +82,12 @@ export function normalizeMeals(meals) {
   });
 }
 
-export function mealFillPercentage(mealCount) {
+export function mealFillPercentage(mealCount, dailyGoal = 4) {
   const count = Number.isFinite(mealCount) ? Math.max(0, Math.floor(mealCount)) : 0;
-  return Math.min(100, count * 25);
+  const goal = Number.isFinite(Number(dailyGoal)) && Number(dailyGoal) > 0
+    ? Math.max(1, Math.floor(Number(dailyGoal)))
+    : 4;
+  return Math.min(100, Math.round((count / goal) * 100));
 }
 
 export function normalizeDailyMealLogs(dailyLog) {

@@ -8,7 +8,7 @@ const defaultMealTypes = [
   ['snack', 'Välipala', 'Pieni energiahetki'],
 ];
 
-export default function FoodTracker({ meals, mealGoals, date = new Date(), onAdd, onRemove, onEditMeal, onAddGoal, onEditGoal, onToggleGoal, onMoveGoal }) {
+export default function FoodTracker({ meals, mealGoals, mealGoal = 4, date = new Date(), onAdd, onRemove, onEditMeal, onGoalChange, onAddGoal, onEditGoal, onToggleGoal, onMoveGoal }) {
   const clipId = `nourish-shape-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [customOpen, setCustomOpen] = useState(false);
   const [customName, setCustomName] = useState('');
@@ -16,7 +16,9 @@ export default function FoodTracker({ meals, mealGoals, date = new Date(), onAdd
   const [editingMeal, setEditingMeal] = useState(null);
   const uniqueMeals = normalizeMeals(meals);
   const mealCount = uniqueMeals.length;
-  const percentage = mealFillPercentage(mealCount);
+  const dailyGoalValue = Number(mealGoal);
+  const dailyGoal = Number.isFinite(dailyGoalValue) && dailyGoalValue > 0 ? Math.floor(dailyGoalValue) : 4;
+  const percentage = mealFillPercentage(mealCount, dailyGoal);
   const bellyPath = 'M85 22 C55 22 34 40 27 68 C20 96 24 123 40 140 C51 153 67 158 85 158 C103 158 119 153 130 140 C146 123 150 96 143 68 C136 40 115 22 85 22 Z';
   const fillHeight = (170 * percentage) / 100;
   const fillY = 170 - fillHeight;
@@ -54,7 +56,7 @@ export default function FoodTracker({ meals, mealGoals, date = new Date(), onAdd
         <div><span className="kicker">NOURISHMENT</span><h3>Ruokaa ja lempeää huolenpitoa</h3></div>
       </div>
       <div className="tracker-visual-row">
-        <svg className="tracker-illustration food-illustration" viewBox="0 0 170 170" role="img" aria-label={`${mealCount} ateriaa kirjattu, vatsan täyttö ${percentage} prosenttia`}>
+        <svg className="tracker-illustration food-illustration" viewBox="0 0 170 170" role="img" aria-label={`${mealCount} ateriaa kirjattu ${dailyGoal} aterian tavoitteesta, vatsan täyttö ${percentage} prosenttia`}>
           <defs>
             <clipPath id={clipId}><path d={bellyPath} /></clipPath>
             <linearGradient id={`${clipId}-fill`} x1="0" x2="1" y1="0" y2="1">
@@ -71,9 +73,13 @@ export default function FoodTracker({ meals, mealGoals, date = new Date(), onAdd
           <circle className="food-glint food-glint-two" cx="120" cy="125" r="3" fill="#fff7e8" opacity=".7" />
         </svg>
         <div className="tracker-progress-copy">
-          <strong>{mealCount}<small> {mealCount === 1 ? 'ateria kirjattu' : 'ateriaa kirjattu'}</small></strong>
+          <strong>{mealCount}<small> kirjattu / {dailyGoal} tavoite</small></strong>
           <span>{percentage}% vatsan täyttö</span>
           <div className="mini-progress food-progress"><i style={{ width: `${percentage}%` }} /></div>
+          <label>Päivän ruokailutavoite <input aria-label="Päivän ruokailutavoite" type="number" min="1" step="1" value={dailyGoal} onChange={(event) => {
+            const value = Number(event.target.value);
+            if (Number.isSafeInteger(value) && value > 0) onGoalChange(value);
+          }} /> ateriaa</label>
           <span className="tracker-gentle-note">Ei pisteitä eikä kaloreita – vain lempeä muistutus ravinnosta.</span>
         </div>
       </div>

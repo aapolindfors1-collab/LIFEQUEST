@@ -4,6 +4,8 @@ import {supabase,supabaseConfigError} from './utils/supabase';
 import {loadLifequestSave, saveLifequestSave} from './utils/lifequestSave';
 import {applyPetInteraction,normalizePetCare,petIdleReaction} from './utils/petInteractions';
 import {addMealEntry, normalizeDailyMealLogs, removeMealEntry} from './utils/mealEntries';
+import {adjustWaterCount,withWaterGoal} from './utils/waterProgress';
+import {createDefaultFocusTimer,finishFocusTimer,focusTimerRemainingSeconds,normalizeFocusTimer} from './utils/focusTimer';
 import {goalIsDone, goalPeriodKey, goalProgress as getGoalProgress, goalTarget, moveGoalByVisibleItems, removeGoalAndPreserveHistory, updateWeeklyActivity, upsertGoal} from './utils/goalManagement';
 import DailyCare from './components/DailyCare';
 import PetCardView from './components/PetCard';
@@ -35,13 +37,13 @@ const todayKey = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0
 const fmt = d => new Intl.DateTimeFormat('fi-FI',{weekday:'long',day:'numeric',month:'long'}).format(d);
 const weekday = d => (d.getDay()+6)%7;
 const defaultPetCare=()=>({affection:0,happiness:65,mood:'idle',resting:false,rewardDate:'',rewardedActions:[]});
-const empty = () => ({tasks:seed,mealGoals:defaultMealGoals(),waterGoalConfig:defaultWaterGoal(),xp:0,coins:0,petName:'Papu',petSpecies:'🐱',petAppearances:{},petMood:'Oletpa ollut reipas tänään!',petCare:defaultPetCare(),accessories:['🌿'],equipped:'🌿',roomTheme:'moss',dailyLog:{},focusSessions:[],history:[],settings:{name:'',weekStarts:1}});
+const empty = () => ({tasks:seed,mealGoals:defaultMealGoals(),waterGoalConfig:defaultWaterGoal(),mealGoal:4,focusTimer:createDefaultFocusTimer(),xp:0,coins:0,petName:'Papu',petSpecies:'🐱',petAppearances:{},petMood:'Oletpa ollut reipas tänään!',petCare:defaultPetCare(),accessories:['🌿'],equipped:'🌿',roomTheme:'moss',dailyLog:{},focusSessions:[],history:[],settings:{name:'',weekStarts:1}});
 function normalizeTasks(tasks){
  const source=Array.isArray(tasks)?tasks:seed;
  return source.map((task,index)=>({...task,id:task.id||crypto.randomUUID(),title:task.title||'Uusi tavoite',category:task.category||'Päivärutiinit',icon:task.icon||'✨',xp:Number(task.xp)||0,coins:Number.isFinite(Number(task.coins))?Number(task.coins):undefined,goalAmount:Math.max(1,Number(task.goalAmount)||1),days:Array.isArray(task.days)?task.days:[],active:task.active!==false,done:Array.isArray(task.done)?task.done:[],progress:task.progress&&typeof task.progress==='object'&&!Array.isArray(task.progress)?task.progress:{},periodCompletedAt:task.periodCompletedAt&&typeof task.periodCompletedAt==='object'&&!Array.isArray(task.periodCompletedAt)?task.periodCompletedAt:{},activityByDate:task.activityByDate&&typeof task.activityByDate==='object'&&!Array.isArray(task.activityByDate)?task.activityByDate:{},order:Number.isFinite(task.order)?task.order:index}));
 }
 function localKey(userId){return `lifequest-v2:${userId}`}
-function load(userId){try{const saved=JSON.parse(localStorage.getItem(localKey(userId))||'{}'),defaults=empty();const {dailyLog}=normalizeDailyMealLogs(saved.dailyLog);return {...defaults,...saved,tasks:normalizeTasks(saved.tasks),mealGoals:Array.isArray(saved.mealGoals)?saved.mealGoals:defaults.mealGoals,waterGoalConfig:Object.hasOwn(saved,'waterGoalConfig')?saved.waterGoalConfig:defaults.waterGoalConfig,petCare:normalizePetCare(saved.petCare),dailyLog}}catch{return empty()}}
+function load(userId){try{const saved=JSON.parse(localStorage.getItem(localKey(userId))||'{}'),defaults=empty();const {dailyLog}=normalizeDailyMealLogs(saved.dailyLog);return {...defaults,...saved,tasks:normalizeTasks(saved.tasks),mealGoals:Array.isArray(saved.mealGoals)?saved.mealGoals:defaults.mealGoals,waterGoalConfig:Object.hasOwn(saved,'waterGoalConfig')?saved.waterGoalConfig:defaults.waterGoalConfig,focusTimer:normalizeFocusTimer(saved.focusTimer),petCare:normalizePetCare(saved.petCare),dailyLog}}catch{return empty()}}
 function QuestApp({user,onLogout}){
  const [db,setDb]=useState(()=>load(user.id)),[dbLoaded,setDbLoaded]=useState(false),[saveStatus,setSaveStatus]=useState('Ladataan'),[page,setPage]=useState('home'),[date,setDate]=useState(new Date()),[modal,setModal]=useState(false),[editing,setEditing]=useState(null),[query,setQuery]=useState(''),[category,setCategory]=useState('Kaikki'),[toast,setToast]=useState(''),[petReaction,setPetReaction]=useState('idle'),[petReactionKey,setPetReactionKey]=useState(0),[petFeedback,setPetFeedback]=useState(null),[petActiveAction,setPetActiveAction]=useState(''),[weekOffset,setWeekOffset]=useState(0),[weeklySelectedDate,setWeeklySelectedDate]=useState(null);
  const saveRow=useRef(null), saveTimer=useRef(null),petReactionTimer=useRef(null),petFeedbackTimer=useRef(null),petActionTimer=useRef(null),petActionAt=useRef(0),petFeedbackSequence=useRef(0),dbRef=useRef(db);
@@ -56,7 +58,7 @@ function QuestApp({user,onLogout}){
    loadLifequestSave(user.id).then(({row,data})=>{
      if(!active)return;
      saveRow.current=row;
-     if(data){const defaults=empty(),{dailyLog}=normalizeDailyMealLogs(data.dailyLog);setDb({...defaults,...data,tasks:normalizeTasks(data.tasks),mealGoals:Array.isArray(data.mealGoals)?data.mealGoals:defaults.mealGoals,waterGoalConfig:Object.hasOwn(data,'waterGoalConfig')?data.waterGoalConfig:defaults.waterGoalConfig,petCare:normalizePetCare(data.petCare),dailyLog});}
+     if(data){const defaults=empty(),{dailyLog}=normalizeDailyMealLogs(data.dailyLog),localTimer=normalizeFocusTimer(dbRef.current.focusTimer),savedTimer=normalizeFocusTimer(data.focusTimer),focusTimer=localTimer.updatedAt>savedTimer.updatedAt?localTimer:savedTimer;setDb({...defaults,...data,tasks:normalizeTasks(data.tasks),mealGoals:Array.isArray(data.mealGoals)?data.mealGoals:defaults.mealGoals,waterGoalConfig:Object.hasOwn(data,'waterGoalConfig')?data.waterGoalConfig:defaults.waterGoalConfig,focusTimer,petCare:normalizePetCare(data.petCare),dailyLog});}
      setDbLoaded(true);
      setSaveStatus('Pilvitallennus käytössä');
    }).catch(()=>{if(active)setDbLoaded(true);setSaveStatus('Tallennus virhetilassa')});
@@ -124,6 +126,19 @@ function QuestApp({user,onLogout}){
    reactToPet(result.reaction);
  }
  const say = (s,reaction='happy')=>{setToast(s);setTimeout(()=>setToast(''),2200);reactToPet(reaction)};
+ useEffect(()=>{
+   if(!dbLoaded)return undefined;
+   const timer=normalizeFocusTimer(db.focusTimer);
+   if(timer.status!=='running'||timer.endsAt===null)return undefined;
+   const checkForCompletion=()=>{
+     const current=normalizeFocusTimer(dbRef.current.focusTimer);
+     if(current.status!=='running'||current.endsAt!==timer.endsAt||focusTimerRemainingSeconds(current)>0)return;
+     finishFocusPeriod(current);
+   };
+   checkForCompletion();
+   const interval=window.setInterval(checkForCompletion,250);
+   return ()=>window.clearInterval(interval);
+ },[dbLoaded,db.focusTimer?.status,db.focusTimer?.endsAt]);
  const goalProgress=(goal,dateKey=key)=>getGoalProgress(goal,dateKey);
  const taskDone=(task,dateKey=key)=>goalIsDone(task,dateKey);
  const visible = t => t.active !== false && (t.repeat==='daily'||(t.repeat==='days'&&(t.days||[]).includes(weekday(date)))||(t.repeat==='once'&&t.date===key));
@@ -234,8 +249,8 @@ function QuestApp({user,onLogout}){
     if(reordered!==goals)persist({...db,mealGoals:reordered});
   }
   function changeWaterGoal(waterGoal){
-    const config=db.waterGoalConfig;
-    persist({...db,waterGoalConfig:config?{...config,goalAmount:waterGoal}:config,dailyLog:{...(db.dailyLog||{}),[key]:{...daily,waterGoal}}});
+    const target=Math.min(100,Math.max(1,Math.floor(Number(waterGoal)||1))),config=db.waterGoalConfig;
+    persist({...db,waterGoalConfig:{...(config||defaultWaterGoal()),goalAmount:target},dailyLog:{...(db.dailyLog||{}),[key]:withWaterGoal(daily,target)}});
   }
   function toggleWaterGoal(){if(db.waterGoalConfig)persist({...db,waterGoalConfig:{...db.waterGoalConfig,active:db.waterGoalConfig.active===false}})}
  function toggleTaskActive(task){persist({...db,tasks:db.tasks.map(item=>item.id===task.id?{...item,active:item.active===false}:item)})}
@@ -247,20 +262,28 @@ function QuestApp({user,onLogout}){
  const nav=[['home','⌂','Etusivu','ARKI'],['routines','☘','Rutiinit'],['weekly','▦','Viikkotavoitteet'],['food','🍽️','Ruoka ja ravinto'],['calendar','▦','Kalenteri'],['study','📚','Opiskelu'],['fitness','♡','Liikunta'],['wellbeing','☼','Hyvinvointi'],['petcare','🐾','Lemmikkien hoito'],['pet','🐱','Virtuaalilemmikki','PELI'],['shop','🎀','Kauppa'],['stats','▥','Tilastot'],['settings','⚙','Asetukset']];
  const title=nav.find(n=>n[0]===page)?.[2]||'LIFEQUEST';
  const cats=['Päivärutiinit','Viikoittaiset tavoitteet','Ruoka ja ateriat','Vedenjuonti','Liikunta','Opiskelu','Hyvinvointi','Itsestä huolehtiminen','Omat tavoitteet','Oikeat lemmikit','Oma tavoite'];
- const daily = db.dailyLog?.[key] || {water:0, waterGoal:db.waterGoalConfig?.goalAmount||6, meals:[], mealGoal:3, goals:[
+ const daily = db.dailyLog?.[key] || {water:0, waterGoal:db.waterGoalConfig?.goalAmount||6, meals:[], mealGoal:db.mealGoal||4, goals:[
    {id:'water',label:'Juo vettä päivän aikana',done:false,kind:'water'},
    {id:'food',label:'Syö päivän aikana riittävästi',done:false,kind:'food'}
  ]};
+ const mealGoalValue=Number(db.mealGoal);
+ const mealGoal=Number.isFinite(mealGoalValue)&&mealGoalValue>0?Math.floor(mealGoalValue):4;
  function updateDaily(patch){
    const current=db.dailyLog?.[key]||daily;
    persist({...db,dailyLog:{...(db.dailyLog||{}),[key]:{...current,...patch}}});
  }
+ function changeMealGoal(requested){
+   const value=Number(requested);
+   if(!Number.isSafeInteger(value)||value<1)return;
+   persist({...db,mealGoal:value});
+ }
  function setWaterCount(water){
+   const waterCount=adjustWaterCount(water,0);
    const config=db.waterGoalConfig,goal=daily.waterGoal||config?.goalAmount||6;
    const history=[...db.history],existingIndex=config?history.findIndex(entry=>entry.id===config.id&&entry.date===key):-1;
    let xpDelta=0,coinsDelta=0;
-   if(config&&config.active!==false&&(Number(config.xp)||Number(config.coins))&&(water>=goal)!==(existingIndex>=0)){
-     if(water>=goal){
+   if(config&&config.active!==false&&(Number(config.xp)||Number(config.coins))&&(waterCount>=goal)!==(existingIndex>=0)){
+     if(waterCount>=goal){
        const xp=Number(config.xp)||0,coins=Number(config.coins)||0;
        history.push({id:config.id,title:config.title,category:config.category||'Vedenjuonti',icon:config.icon||'💧',color:config.color,date:key,xp,coins});
        xpDelta=xp;coinsDelta=coins;
@@ -268,10 +291,10 @@ function QuestApp({user,onLogout}){
        const [removed]=history.splice(existingIndex,1);xpDelta=-(removed.xp||0);coinsDelta=-(removed.coins||0);
      }
    }
-   persist({...db,dailyLog:{...(db.dailyLog||{}),[key]:{...daily,water,waterGoal:goal}},history,xp:Math.max(0,db.xp+xpDelta),coins:Math.max(0,db.coins+coinsDelta)});
+   persist({...db,dailyLog:{...(db.dailyLog||{}),[key]:{...daily,water:waterCount,waterGoal:goal}},history,xp:Math.max(0,db.xp+xpDelta),coins:Math.max(0,db.coins+coinsDelta)});
  }
- function addWater(){if(!db.waterGoalConfig||db.waterGoalConfig.active===false)return;setWaterCount(Math.min(daily.waterGoal||db.waterGoalConfig.goalAmount||6,(daily.water||0)+1));say('Vesi kirjattu 💧','happy');}
- function removeWater(){if(!db.waterGoalConfig||db.waterGoalConfig.active===false)return;setWaterCount(Math.max(0,(daily.water||0)-1));}
+ function addWater(){if(!db.waterGoalConfig||db.waterGoalConfig.active===false)return;setWaterCount(adjustWaterCount(daily.water,1));say('Vesi kirjattu 💧','happy');}
+ function removeWater(){if(!db.waterGoalConfig)return;setWaterCount(adjustWaterCount(daily.water,-1));}
  function addCareGoal(){newCareGoal()}
  function careGoalProgress(goal){
    const value=Number(goal.progress?.[key]);
@@ -333,7 +356,7 @@ function QuestApp({user,onLogout}){
  function editMeal(mealId,patch){updateDaily({meals:(daily.meals||[]).map(meal=>meal.id===mealId?{...meal,...patch}:meal)})}
  function Dashboard(){return <><div className="hero"><div><span className="kicker">OMA TAHTI. OMA SEIKKAILU.</span><h1>Hei, ihanaa että olet täällä.</h1><p>Tänään riittää, että otat yhden pienen askeleen.</p></div><div className="hero-leaf">✿</div></div><div className="dashboard-grid"><div><section className="panel"><div className="panel-head"><div><span className="kicker">PÄIVÄN SUUNNITELMA</span><h2>{fmt(new Date())}</h2><p>{completed} / {dayTasks.length} tehtävää valmiina</p></div><button className="primary" onClick={newTask}>＋ Lisää tehtävä</button></div><div className="progress-track"><i style={{width:completion+'%'}}/></div><div className="progress-caption"><span>{completion}% tehty</span><span>{completion===100&&dayTasks.length?'Päivä paketissa! ✨':'Etene omaan tahtiin'}</span></div>{TaskList({items:dayTasks})}</section><section className="panel quote"><span>❝</span><div><b>Pieni muistutus</b><p>Sinun ei tarvitse tehdä kaikkea tänään. Johdonmukaisuus syntyy lempeydestä, ei täydellisyydestä.</p></div></section></div><div><section className="panel daily-care"><div className="panel-head"><div><span className="kicker">HYVINVOINNIN PIENET TEOT</span><h2>Päivän huolenpito</h2><p>Vettä ja ruokailuja – lempeästi seurattuna.</p></div></div>
  <WaterTracker water={daily.water||0} goal={daily.waterGoal||db.waterGoalConfig?.goalAmount||6} date={date} config={db.waterGoalConfig} onAdd={addWater} onRemove={removeWater} onGoalChange={changeWaterGoal} onEditGoal={editWaterGoal} onToggleGoal={toggleWaterGoal} onAddGoal={newWaterGoal}/>
- <FoodTracker meals={daily.meals||[]} mealGoals={db.mealGoals||[]} date={date} onAdd={addMeal} onRemove={removeMeal} onEditMeal={editMeal} onAddGoal={newMealGoal} onEditGoal={editMealGoal} onToggleGoal={toggleMealGoal} onMoveGoal={moveMealGoal}/>
+ <FoodTracker meals={daily.meals||[]} mealGoals={db.mealGoals||[]} mealGoal={mealGoal} date={date} onAdd={addMeal} onRemove={removeMeal} onEditMeal={editMeal} onGoalChange={changeMealGoal} onAddGoal={newMealGoal} onEditGoal={editMealGoal} onToggleGoal={toggleMealGoal} onMoveGoal={moveMealGoal}/>
  <div className="care-card self-care-card"><div className="care-icon" aria-hidden="true">03</div><div className="care-main"><div className="care-title"><b>Omat lempeät tavoitteet</b><strong>{(daily.goals||[]).filter(g=>g.done).length}/{(daily.goals||[]).length} tehty</strong></div><p className="goal-hint">Ruokailun ja veden lisäksi voit seurata muita päivän pieniä huolenpidon hetkiä.</p><CareGoalList items={daily.goals||[]}/><button className="secondary add-goal" onClick={addCareGoal}>＋ Lisää oma tavoite</button></div></div>
  </section><section className="panel pet-panel"><div className="panel-head"><div><span className="kicker">MATKAKUMPPANISI</span><h2>Sinä ja {db.petName}</h2></div><button className="text-btn" onClick={()=>setPage('pet')}>Avaa →</button></div><PetCard onOpen={()=>setPage('pet')}/></section><section className="panel"><span className="kicker">TÄMÄN HETKEN ETENEMINEN</span><div className="metric-grid"><div><b>{db.xp}</b><small>KOKONAIS-XP</small></div><div><b>{lvl}</b><small>TASO</small></div><div><b>{db.coins}</b><small>KOLIKOT</small></div></div></section></div><WeeklyGoals compact/></div></>}
  function Calendar(){let first=new Date(date.getFullYear(),date.getMonth(),1),start=new Date(first);start.setDate(first.getDate()-weekday(first));let cells=Array.from({length:42},(_,i)=>{let d=new Date(start);d.setDate(start.getDate()+i);return d});return <section className="panel"><div className="panel-head"><div><span className="kicker">SUUNNITTELE JA KATSO TAAKSE</span><h2>{new Intl.DateTimeFormat('fi-FI',{month:'long',year:'numeric'}).format(date)}</h2></div><div className="cal-nav"><button className="secondary" onClick={()=>setDate(new Date(date.getFullYear(),date.getMonth()-1,1))}>‹</button><button className="secondary" onClick={()=>setDate(new Date())}>Tänään</button><button className="secondary" onClick={()=>setDate(new Date(date.getFullYear(),date.getMonth()+1,1))}>›</button></div></div><div className="calendar"><div className="weekday">{['Ma','Ti','Ke','To','Pe','La','Su'].map(x=><b key={x}>{x}</b>)}</div><div className="cal-grid">{cells.map(d=>{let k=todayKey(d),done=db.tasks.filter(t=>t.done.includes(k)).length,planned=db.tasks.filter(t=>t.repeat==='daily'||((t.repeat==='days'||t.repeat==='weekly')&&t.days.includes(weekday(d)))).length;return <button key={k} className={'cal-day '+(d.getMonth()!==date.getMonth()?'outside':'')+(k===today?' today':'')+(k===key?' selected':'')} onClick={()=>setDate(d)}><span>{d.getDate()}</span>{done>0&&<i>{done} ✓</i>}{planned>0&&done===0&&<em>·</em>}</button>})}</div></div><div className="selected-date"><h3>{fmt(date)}</h3><p className="muted">{key===today?'Tänään':key>today?'Tuleva päivä':'Aiempi päivä'} · {db.tasks.filter(t=>t.done.includes(key)).length} suoritusta</p><TaskList items={db.tasks.filter(t=>t.repeat==='daily'||((t.repeat==='days'||t.repeat==='weekly')&&t.days.includes(weekday(date)))||t.date===key)}/></div></section>}
@@ -388,7 +411,7 @@ function QuestApp({user,onLogout}){
      <div className="weekly-add-row"><span>Viikkotavoitteet näkyvät tässä erillään päivärutiineista.</span><button className="primary" onClick={newTask}>＋ Lisää viikkotavoite</button></div>
    </section>;
  }
- function FoodPage(){return <><section className="panel food-page-panel"><div className="panel-head"><div><span className="kicker">LEMPEÄÄ HUOLENPITOA</span><h2>Päivän ateriat</h2><p>Kirjaa ateriat ja seuraa edistymistä omassa tahdissasi.</p></div></div><FoodTracker meals={daily.meals||[]} mealGoals={db.mealGoals||[]} date={date} onAdd={addMeal} onRemove={removeMeal} onEditMeal={editMeal} onAddGoal={newMealGoal} onEditGoal={editMealGoal} onToggleGoal={toggleMealGoal} onMoveGoal={moveMealGoal}/></section>{Routines()}</>}
+ function FoodPage(){return <><section className="panel food-page-panel"><div className="panel-head"><div><span className="kicker">LEMPEÄÄ HUOLENPITOA</span><h2>Päivän ateriat</h2><p>Kirjaa ateriat ja seuraa edistymistä omassa tahdissasi.</p></div></div><FoodTracker meals={daily.meals||[]} mealGoals={db.mealGoals||[]} mealGoal={mealGoal} date={date} onAdd={addMeal} onRemove={removeMeal} onEditMeal={editMeal} onGoalChange={changeMealGoal} onAddGoal={newMealGoal} onEditGoal={editMealGoal} onToggleGoal={toggleMealGoal} onMoveGoal={moveMealGoal}/></section>{Routines()}</>}
  function PetPage(){
    const stages=[[1,'Vauva','Taso 1–2'],[3,'Kasvava ystävä','Taso 3–5'],[6,'Nuori seikkailija','Taso 6–9'],[10,'Aikuinen kumppani','Taso 10–19'],[20,'Metsän vartija','Taso 20+']];
    const selectedKey=getPetBaseKey(db.petSpecies);
@@ -443,9 +466,21 @@ function QuestApp({user,onLogout}){
  function DailyStats(){return <section className="daily-stats">{[[todayHistory.length,'Tehtävää valmiina tänään','✓'],[todayXp,'XP ansaittu tänään','✦'],[todayCoins,'Kolikkoa tänään','◈'],[streakDays,'Putki (päivää)','↗']].map(([value,label,icon])=><div className="daily-stat" key={label}><span>{icon}</span><b>{value}</b><small>{label}</small></div>)}</section>}
  function StudyOverview(){const subjects=db.tasks.filter(task=>task.category==='Opiskelu');return <section className="study-overview panel"><div><span className="kicker">KESKITTYMISEN POLKU</span><h2>Opiskele omaan tahtiisi</h2><p>Pienet, rauhalliset keskittymishetket vievät eteenpäin.</p></div><div className="subject-cards">{(subjects.length?subjects.slice(0,3):[{id:'empty-study',title:'Lisää ensimmäinen opiskelurutiinisi'}]).map(task=><div className="subject-card" key={task.id}><span>✎</span><b>{task.title}</b><small>{task.xp?`+${task.xp} XP per kerta`:'Opiskelun oma tila'}</small></div>)}</div></section>}
  function FitnessOverview(){const days=Array.from({length:7},(_,index)=>{const day=new Date();day.setDate(day.getDate()-6+index);const dayKey=todayKey(day);const count=db.history.filter(entry=>entry.date===dayKey&&(entry.category||db.tasks.find(task=>task.id===entry.id)?.category)==='Liikunta').length;return {day,dayKey,count}});const activeDays=days.filter(item=>item.count>0).length;return <section className="fitness-overview panel"><div><span className="kicker">LIIKE TUO HYVÄÄ OLOA</span><h2>Liiku omalla tavallasi</h2><p>{activeDays?`${activeDays} aktiivista päivää viimeisen viikon aikana.`:'Lepopäiväkin kuuluu hyvään rytmiin.'}</p></div><div className="fitness-week">{days.map(({day,dayKey,count})=><div key={dayKey} className={count?'active':''}><i>{count?'✦':'·'}</i><small>{new Intl.DateTimeFormat('fi-FI',{weekday:'short'}).format(day)}</small></div>)}</div></section>}
- function WellbeingPage(){return <><DailyCare daily={daily} date={date} mealGoals={db.mealGoals||[]} waterGoalConfig={db.waterGoalConfig} onWaterAdd={addWater} onWaterRemove={removeWater} onWaterGoalChange={changeWaterGoal} onWaterGoalEdit={editWaterGoal} onWaterGoalToggle={toggleWaterGoal} onWaterGoalAdd={newWaterGoal} onMealAdd={addMeal} onMealRemove={removeMeal} onMealEdit={editMeal} onMealGoalAdd={newMealGoal} onMealGoalEdit={editMealGoal} onMealGoalToggle={toggleMealGoal} onMealGoalMove={moveMealGoal} onGoalToggle={toggleCareGoal} onGoalAdd={addCareGoal} onGoalRemove={id=>deleteTask(id,'care')} onGoalEdit={goal=>openEdit(goal,true)} onGoalActive={toggleCareGoalActive} onGoalMove={(goal,direction)=>moveGoal(goal.id,direction,daily.goals||[],true)} onGoalProgress={adjustCareGoalProgress} getGoalProgress={careGoalProgress}/>{Routines()}</>}
- function recordFocusSession(){persist({...db,focusSessions:[...(db.focusSessions||[]),{id:crypto.randomUUID(),date:today,completedAt:new Date().toISOString()}]});say('Hieno keskittymishetki! ✨','proud');}
- let content=page==='home'?<div className="home-page"><WelcomeBanner name={db.settings?.name||user.email.split('@')[0]} date={new Date()} completion={completion}/>{Dashboard()}<DailyStats/><WeeklyOverview history={db.history}/></div>:page==='calendar'?Calendar():page==='pet'?PetPage():page==='shop'?Shop():page==='stats'?Stats():page==='settings'?Settings():page==='routines'?<><CategoryCards/>{Routines()}</>:page==='weekly'?WeeklyGoals():page==='food'?FoodPage():page==='study'?<><StudyOverview/><FocusTimer completedSessions={(db.focusSessions||[]).length} onComplete={recordFocusSession}/>{Routines()}</>:page==='fitness'?<><FitnessOverview/>{Routines()}</>:page==='wellbeing'?WellbeingPage():Routines();
+ function WellbeingPage(){return <><DailyCare daily={daily} date={date} mealGoals={db.mealGoals||[]} mealGoal={mealGoal} waterGoalConfig={db.waterGoalConfig} onWaterAdd={addWater} onWaterRemove={removeWater} onWaterGoalChange={changeWaterGoal} onWaterGoalEdit={editWaterGoal} onWaterGoalToggle={toggleWaterGoal} onWaterGoalAdd={newWaterGoal} onMealAdd={addMeal} onMealRemove={removeMeal} onMealEdit={editMeal} onMealGoalChange={changeMealGoal} onMealGoalAdd={newMealGoal} onMealGoalEdit={editMealGoal} onMealGoalToggle={toggleMealGoal} onMealGoalMove={moveMealGoal} onGoalToggle={toggleCareGoal} onGoalAdd={addCareGoal} onGoalRemove={id=>deleteTask(id,'care')} onGoalEdit={goal=>openEdit(goal,true)} onGoalActive={toggleCareGoalActive} onGoalMove={(goal,direction)=>moveGoal(goal.id,direction,daily.goals||[],true)} onGoalProgress={adjustCareGoalProgress} getGoalProgress={careGoalProgress}/>{Routines()}</>}
+ function saveFocusTimer(focusTimer){
+   const current=dbRef.current,currentTimer=normalizeFocusTimer(current.focusTimer),nextTimer=normalizeFocusTimer(focusTimer);
+   if(currentTimer.status==='running'&&nextTimer.status==='running'&&currentTimer.phase===nextTimer.phase&&currentTimer.endsAt!==nextTimer.endsAt)return;
+   persist({...current,focusTimer:{...nextTimer,updatedAt:Date.now()}});
+ }
+ function finishFocusPeriod(timer){
+   const current=dbRef.current,currentTimer=normalizeFocusTimer(current.focusTimer);
+   if(currentTimer.status!=='running'||currentTimer.endsAt!==timer.endsAt)return;
+   const completedAt=new Date().toISOString(),finished={...finishFocusTimer(currentTimer),updatedAt:Date.now()};
+   persist({...current,focusTimer:finished,focusSessions:timer.phase==='study'?[...(current.focusSessions||[]),{id:crypto.randomUUID(),date:todayKey(new Date()),completedAt}]:current.focusSessions||[]});
+   say(timer.phase==='study'?'Opiskelujakso päättyi. Hieno keskittymishetki! ✨':'Tauko päättyi. Voit aloittaa uuden opiskelujakson.','proud');
+ }
+ function recordFocusSession(){const current=dbRef.current;persist({...current,focusSessions:[...(current.focusSessions||[]),{id:crypto.randomUUID(),date:today,completedAt:new Date().toISOString()}]});say('Hieno keskittymishetki! ✨','proud');}
+ let content=page==='home'?<div className="home-page"><WelcomeBanner name={db.settings?.name||user.email.split('@')[0]} date={new Date()} completion={completion}/>{Dashboard()}<DailyStats/><WeeklyOverview history={db.history}/></div>:page==='calendar'?Calendar():page==='pet'?PetPage():page==='shop'?Shop():page==='stats'?Stats():page==='settings'?Settings():page==='routines'?<><CategoryCards/>{Routines()}</>:page==='weekly'?WeeklyGoals():page==='food'?FoodPage():page==='study'?<><StudyOverview/><FocusTimer completedSessions={(db.focusSessions||[]).length} onComplete={recordFocusSession} timerState={db.focusTimer} onTimerStateChange={saveFocusTimer}/>{Routines()}</>:page==='fitness'?<><FitnessOverview/>{Routines()}</>:page==='wellbeing'?WellbeingPage():Routines();
  if(!dbLoaded)return <div className="auth-shell"><div className="loading-card"><div className="brand">LIFEQUEST</div><p>Palautetaan omaa seikkailuasi…</p></div></div>;
  return <><header><div className="brand">LIFEQUEST<span>YOUR LIFE, YOUR QUEST</span></div><div className="top-pills"><span>✦ {db.xp} XP</span><span>◉ TASO {lvl}</span><span>◈ {db.coins}</span><button className="user-pill" title={saveStatus} onClick={()=>setPage('settings')}>👤 {user.email}</button></div></header><div className="shell"><aside className="sidebar">{nav.map(([id,ico,label,group],i)=><React.Fragment key={id}>{group&&<div className="nav-group">{group}</div>}<button type="button" className={page===id?'nav-active':''} aria-current={page===id?'page':undefined} onClick={()=>{setPage(id);setQuery('');setCategory('Kaikki')}}><span>{ico}</span>{label}</button></React.Fragment>)}<div className="sidebar-note">🌱<br/>Etene lempeästi.<br/>Oma tahtisi riittää.</div></aside><main><div className="page-heading"><div><span className="eyebrow">LIFEQUEST / {title.toUpperCase()}</span><h1>{title}</h1></div><div className="heading-date">{fmt(new Date())} · {saveStatus}</div></div>{content}</main></div>
  {modal&&<div className="modal-back" onMouseDown={e=>{if(e.target===e.currentTarget){setModal(false);setEditing(null)}}}><form className="task-modal" onSubmit={saveTask}>
